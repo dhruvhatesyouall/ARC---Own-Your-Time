@@ -1,0 +1,9 @@
+<resources>
+    <color name="arc_launch_background">#09021F</color>
+    <style name="Theme.Arc.Startup" parent="android:style/Theme.Material.Light.NoActionBar">
+        <item name="android:windowBackground">@color/arc_launch_background</item>
+        <item name="android:statusBarColor">@color/arc_launch_background</item>
+        <item name="android:navigationBarColor">@color/arc_launch_background</item>
+        <item name="android:windowLightStatusBar">false</item>
+    </style>
+</resources>

@@ -4,6 +4,7 @@ import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import com.arc.app.ui.navigation.ArcNavigation
+import com.arc.app.ui.startup.ArcStartup
 import com.arc.app.data.usage.UsageRepository
 import javax.inject.Inject
 import com.arc.app.ui.theme.AdaptiveArcTheme
@@ -16,7 +17,9 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         setContent {
             AdaptiveArcTheme(usageRepository) {
-                ArcNavigation(usageRepository)
+                ArcStartup(restored = savedInstanceState != null) {
+                    ArcNavigation(usageRepository)
+                }
             }
         }
     }
