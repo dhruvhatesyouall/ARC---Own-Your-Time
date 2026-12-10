@@ -13,6 +13,7 @@ import kotlinx.coroutines.launch
 class FocusViewModel(application: Application) : AndroidViewModel(application) {
     private val notification = FocusNotification(application)
     private val historyStore = FocusHistoryStore(application)
+    private val details = FocusDetails(application)
     private val prefs = application.getSharedPreferences("arc_focus_timer", 0)
     private val _state = MutableStateFlow(FocusState())
     val state = _state.asStateFlow()
@@ -61,7 +62,11 @@ class FocusViewModel(application: Application) : AndroidViewModel(application) {
         if (_state.value.status == "RUNNING") return
         val wasPaused = _state.value.status == "PAUSED"
         val remaining = if (wasPaused) _state.value.remainingMs else _state.value.targetMs
-        if (!wasPaused) prefs.edit().putLong("historyStart", System.currentTimeMillis()).putBoolean("historyRecorded", false).commit()
+        if (!wasPaused) {
+            val start = System.currentTimeMillis()
+            details.save(start, details.draftTitle(), details.draftNotes())
+            prefs.edit().putLong("historyStart", start).putBoolean("historyRecorded", false).commit()
+        }
         _state.value = _state.value.copy(status = "RUNNING", remainingMs = remaining, deadlineMs = SystemClock.elapsedRealtime() + remaining)
         save()
     }
