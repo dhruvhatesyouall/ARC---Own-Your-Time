@@ -25,4 +25,9 @@ class UsageCalculatorTest {
             e(40, "a", "A", UsageEvent.Type.PAUSE), e(60, "a", "B", UsageEvent.Type.PAUSE)))
         assertEquals(50L, result.byPackageMs["a"])
     }
+    @Test fun appLeftOpenPastMidnightOnlyAccruesTimeAfterMidnight() {
+        val result = UsageCalculator.calculate(100, 140,
+            listOf(e(10, "a", "A", UsageEvent.Type.RESUME)))
+        assertEquals(40L, result.byPackageMs["a"])
+    }
 }

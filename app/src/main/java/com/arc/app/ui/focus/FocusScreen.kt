@@ -13,6 +13,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
@@ -106,9 +108,9 @@ fun FocusScreen(onHistory: () -> Unit) {
     Box(Modifier.fillMaxSize().background(Color(0xFF071313))) {
         if (theme == "Aurora") Image(painterResource(R.drawable.arc_focus_aurora), contentDescription = null,
             modifier = Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
-        else Box(Modifier.fillMaxSize().background(Brush.verticalGradient(if (theme == "Violet")
-            listOf(Color(0xFF201638), Color(0xFF080912), Color(0xFF332146))
-            else listOf(Color(0xFF102639), Color(0xFF080F1A), Color(0xFF1B3041)))))
+        else Box(Modifier.fillMaxSize().background(
+            Brush.verticalGradient(focusBackgrounds[theme] ?: focusBackgrounds.getValue("Midnight"))
+        ))
         Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.36f)))
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 22.dp, vertical = 24.dp),
             horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(18.dp)) {
@@ -188,11 +190,21 @@ fun FocusScreen(onHistory: () -> Unit) {
         )
     }
     if (showThemes) AlertDialog(onDismissRequest = { showThemes = false }, title = { Text("Focus background") },
-        text = { Column { listOf("Aurora", "Midnight", "Violet").forEach { option ->
-            TextButton(onClick = { theme = option; appearance.edit().putString("theme", option).apply(); showThemes = false }, modifier = Modifier.fillMaxWidth()) {
-                Text(if (theme == option) "$option ✓" else option)
+        text = {
+            LazyColumn(Modifier.heightIn(max = 420.dp)) {
+                items(listOf("Aurora") + focusBackgrounds.keys) { option ->
+                    TextButton(
+                        onClick = { theme = option; appearance.edit().putString("theme", option).apply(); showThemes = false },
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        val palette = focusBackgrounds[option] ?: listOf(Color(0xFF087C71), Color(0xFF413461))
+                        Box(Modifier.size(26.dp).clip(CircleShape).background(Brush.linearGradient(palette)))
+                        Spacer(Modifier.width(10.dp))
+                        Text(if (theme == option) "$option ✓" else option, Modifier.weight(1f))
+                    }
+                }
             }
-        } } }, confirmButton = { TextButton(onClick = { showThemes = false }) { Text("Close") } })
+        }, confirmButton = { TextButton(onClick = { showThemes = false }) { Text("Close") } })
     if (showCustom) {
         val value = customMinutes.toIntOrNull()
         AlertDialog(onDismissRequest = { showCustom = false }, title = { Text("Custom focus time") },
@@ -202,3 +214,14 @@ fun FocusScreen(onHistory: () -> Unit) {
             dismissButton = { TextButton(onClick = { showCustom = false }) { Text("Cancel") } })
     }
 }
+
+private val focusBackgrounds = linkedMapOf(
+    "Midnight" to listOf(Color(0xFF102639), Color(0xFF080F1A), Color(0xFF1B3041)),
+    "Violet" to listOf(Color(0xFF201638), Color(0xFF080912), Color(0xFF332146)),
+    "Evergreen" to listOf(Color(0xFF1A473A), Color(0xFF081A17), Color(0xFF19382D)),
+    "Ember" to listOf(Color(0xFF572B2C), Color(0xFF1F0F1B), Color(0xFF3B2325)),
+    "Deep Ocean" to listOf(Color(0xFF164564), Color(0xFF071822), Color(0xFF124653)),
+    "Dusk Rose" to listOf(Color(0xFF502E50), Color(0xFF201528), Color(0xFF462B3D)),
+    "Monochrome" to listOf(Color(0xFF303845), Color(0xFF0B0E13), Color(0xFF252B34)),
+    "Desert Night" to listOf(Color(0xFF594334), Color(0xFF211B20), Color(0xFF44343B))
+)

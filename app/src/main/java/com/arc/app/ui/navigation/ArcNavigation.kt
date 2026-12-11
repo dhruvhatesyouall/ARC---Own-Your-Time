@@ -12,10 +12,12 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.ui.platform.LocalContext
 import com.arc.app.ArcApplication
 import com.arc.app.ui.focus.FinishedFocusDetailsDialog
+import com.arc.app.ui.focus.DailyLimitsScreen
 import com.arc.app.ui.focus.FocusModeScreen
 import com.arc.app.ui.focus.FocusScreen
 import com.arc.app.update.LaunchUpdateCheck
 import com.arc.app.ui.focus.FocusHistoryScreen
+import com.arc.app.ui.usage.StatisticsScreen
 import com.arc.app.ui.usage.UsageScreen
 import com.arc.app.ui.usage.UsageViewModel
 import androidx.compose.foundation.layout.Arrangement
@@ -46,6 +48,7 @@ import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.OutlinedCard
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -159,7 +162,8 @@ fun ArcNavigation(usageRepository: UsageRepository) {
                 FocusHistoryScreen()
             }
             composable("statistics") {
-                ScreenShell("Statistics", "Your screen-time and focus trends will appear here.")
+                val statsViewModel: UsageViewModel = viewModel(factory = UsageViewModel.Factory(usageRepository))
+                StatisticsScreen(statsViewModel, openHistory = { navController.navigate("focus_history") })
             }
             composable("settings") {
                 ArcSettingsScreen(
@@ -178,8 +182,15 @@ fun ArcNavigation(usageRepository: UsageRepository) {
                 com.arc.app.ui.gentle.GentleScreen()
             }
             composable("focus_mode") {
-                FocusModeScreen()
+                ScreenShell("Focus Mode", "Choose how long ARC should restrict an app.") {
+                    FocusModeLink("Block now", "Restrict selected apps until you stop.", "focus_manual", { navController.navigate(it) })
+                    FocusModeLink("Scheduled blocking", "Restrict selected apps on the days and times you choose.", "focus_schedule", { navController.navigate(it) })
+                    FocusModeLink("Daily app limits", "Restrict an app after it reaches its daily usage budget.", "focus_daily_limits", { navController.navigate(it) })
+                }
             }
+            composable("focus_manual") { FocusModeScreen(scheduled = false) }
+            composable("focus_schedule") { FocusModeScreen(scheduled = true) }
+            composable("focus_daily_limits") { DailyLimitsScreen(onPermissions = { navController.navigate("permissions") }) }
             composable("extreme") {
                 ScreenShell("Extreme Mode", "Extreme Mode is planned for a future version.")
             }
@@ -211,5 +222,15 @@ private fun ScreenShell(
 private fun ScreenLink(label: String, onClick: () -> Unit) {
     TextButton(onClick = onClick, modifier = Modifier.fillMaxWidth()) {
         Text(label)
+    }
+}
+
+@Composable
+private fun FocusModeLink(title: String, description: String, route: String, navigate: (String) -> Unit) {
+    OutlinedCard(onClick = { navigate(route) }, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(20.dp)) {
+        Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text(title, style = MaterialTheme.typography.titleMedium)
+            Text(description, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
     }
 }

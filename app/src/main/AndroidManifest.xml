@@ -19,7 +19,7 @@
             android:exported="false"
             android:foregroundServiceType="specialUse">
             <property android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
-                android:value="Show app restrictions during user-started Focus sessions, manual Focus Mode, or a user-enabled schedule with an ongoing notification." />
+                android:value="Show app restrictions during user-started Focus sessions, manual blocking, scheduled windows, or user-enabled daily app limits with an ongoing notification." />
         </service>
         <service android:name=".ui.gentle.GentleAccessibilityService" android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE" android:exported="true" android:label="Arc Gentle reminders">
             <intent-filter><action android:name="android.accessibilityservice.AccessibilityService" /></intent-filter>

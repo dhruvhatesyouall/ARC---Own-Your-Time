@@ -71,7 +71,7 @@ import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
 
-private fun duration(ms: Long): String {
+internal fun duration(ms: Long): String {
     val minutes = (ms / 60_000).coerceAtLeast(0)
     return "${minutes / 60}h ${minutes % 60}m"
 }
@@ -283,7 +283,7 @@ private fun AppHistoryDialog(history: AppHistoryState, onDismiss: () -> Unit) {
 }
 
 @Composable
-private fun UsageTrendChart(days: List<TrendDay>) {
+internal fun UsageTrendChart(days: List<TrendDay>) {
     val context = LocalContext.current
     val store = remember(context) { com.arc.app.ui.focus.FocusHistoryStore(context) }
     val sessions by remember(store) { store.observe() }.collectAsState(initial = emptyList())
@@ -293,8 +293,9 @@ private fun UsageTrendChart(days: List<TrendDay>) {
         sessions.groupBy { Instant.ofEpochMilli(it.startTimeUtcMs).atZone(ZoneId.systemDefault()).toLocalDate() }
             .mapValues { (_, rows) -> rows.sumOf { it.totalDurationMs.coerceAtLeast(0L) } }
     }
-    val screenColour = Color(0xFFDD3D42)
-    val focusColour = Color(0xFF16854D)
+    val darkSurface = MaterialTheme.colorScheme.surface.luminance() < 0.179f
+    val screenColour = if (darkSurface) Color(0xFFFF9194) else Color(0xFFAE2738)
+    val focusColour = if (darkSurface) Color(0xFF8FDCAC) else Color(0xFF116337)
     val activityMax = days.mapNotNull { it.observedMs }.maxOrNull()?.coerceAtLeast(60_000L) ?: 60_000L
     val focusMax = days.mapNotNull { focusByDay[it.date] }.maxOrNull()?.coerceAtLeast(1L) ?: 1L
     Surface(shape = RoundedCornerShape(24.dp), color = MaterialTheme.colorScheme.surface, modifier = Modifier.fillMaxWidth()) {

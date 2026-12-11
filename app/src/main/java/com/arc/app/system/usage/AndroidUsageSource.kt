@@ -60,7 +60,12 @@ class AndroidUsageSource @Inject constructor(@ApplicationContext private val con
         return mode == AppOpsManager.MODE_ALLOWED
     }
 
-    suspend fun read(date: LocalDate, zone: ZoneId, now: Instant = Instant.now()): UsageReadResult = withContext(Dispatchers.IO) {
+    suspend fun read(
+        date: LocalDate,
+        zone: ZoneId,
+        now: Instant = Instant.now(),
+        includeOngoingFromYesterday: Boolean = false
+    ): UsageReadResult = withContext(Dispatchers.IO) {
         if (!hasAccess()) return@withContext UsageReadResult.PermissionRequired
         if (Build.VERSION.SDK_INT >= 24 && !context.getSystemService(UserManager::class.java).isUserUnlocked) {
             return@withContext UsageReadResult.Unavailable
@@ -89,8 +94,10 @@ class AndroidUsageSource @Inject constructor(@ApplicationContext private val con
             if (type != UsageEvent.Type.SCREEN_OFF && pkg.isEmpty()) continue
             input.add(UsageEvent(event.timeStamp, pkg, event.className ?: "", type))
         }
-        if (input.none { it.timeMs >= start && it.type != UsageEvent.Type.SCREEN_OFF }) return@withContext UsageReadResult.Unavailable
+        val hasActivityToday = input.any { it.timeMs >= start && it.type != UsageEvent.Type.SCREEN_OFF }
+        if (!hasActivityToday && !includeOngoingFromYesterday) return@withContext UsageReadResult.Unavailable
         val summary = UsageCalculator.calculate(start, end, input)
+        if (!hasActivityToday && summary.observedForegroundMs == 0L) return@withContext UsageReadResult.Unavailable
         val apps = summary.byPackageMs.map { (name, duration) ->
             AppUsage(name, displayName(name), duration)
         }.sortedByDescending { it.durationMs }

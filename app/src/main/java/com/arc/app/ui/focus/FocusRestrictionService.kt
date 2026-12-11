@@ -24,6 +24,8 @@ import com.arc.app.domain.restriction.Decision
 import com.arc.app.domain.restriction.Mode
 import com.arc.app.domain.restriction.RestrictionEngine
 import com.arc.app.domain.restriction.RestrictionInput
+import com.arc.app.system.usage.AndroidUsageSource
+import com.arc.app.system.usage.UsageReadResult
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -34,6 +36,8 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.time.LocalDateTime
+import java.time.LocalDate
+import java.time.ZoneId
 
 class FocusRestrictionService : Service() {
     private val timer get() = (application as ArcApplication).focusTimer
@@ -41,6 +45,10 @@ class FocusRestrictionService : Service() {
     private val restrictions by lazy { FocusRestrictions(this) }
     private val windows by lazy { getSystemService(WindowManager::class.java) }
     private val usage by lazy { getSystemService(UsageStatsManager::class.java) }
+    private val usageSource by lazy { AndroidUsageSource(this) }
+    private var usageDay: Pair<LocalDate, ZoneId>? = null
+    private var dailyUsage = emptyMap<String, Long>()
+    private var nextUsageRead = 0L
     private val power by lazy { getSystemService(PowerManager::class.java) }
     private val keyguard by lazy { getSystemService(KeyguardManager::class.java) }
     private val audio by lazy { getSystemService(AudioManager::class.java) }
@@ -97,12 +105,13 @@ class FocusRestrictionService : Service() {
 
     private fun currentNotice(): RestrictionNotice {
         val plan = plans.state.value
-        return RestrictionNotice(if (isCurrent(deadline)) deadline else 0L, plan.manual, plan.armed, plan.inWindow)
+        return RestrictionNotice(if (isCurrent(deadline)) deadline else 0L, plan.manual, plan.armed, plan.inWindow, plan.limitsEnabled)
     }
 
     private fun blockingNow(): Boolean {
         val plan = plans.state.value
-        return isCurrent(deadline) || plan.manual || (plan.armed && plan.schedule.isActive(LocalDateTime.now()))
+        return isCurrent(deadline) || plan.manual || plan.limitsEnabled ||
+            (plan.armed && plan.schedule.isActive(LocalDateTime.now()))
     }
 
     private suspend fun monitorApps() {
@@ -122,7 +131,7 @@ class FocusRestrictionService : Service() {
                     return
                 }
                 val selected = restrictions.selected
-                if (selected.isEmpty() && plan.enabled) plans.stopAll("Choose restricted apps, then start restrictions again.")
+                if (selected.isEmpty() && (plan.manual || plan.armed)) plans.clearAppBlocking()
                 if (!isCurrent(deadline) && !plans.state.value.enabled) break
                 if (isCurrent(deadline)) timer.reportRestrictions("App restrictions active")
                 val notice = currentNotice()
@@ -146,6 +155,7 @@ class FocusRestrictionService : Service() {
                     }
                     foreground = withContext(Dispatchers.IO) { readForeground(from, now, foreground) }
                     from = now - EVENT_OVERLAP_MS
+                    refreshDailyUsage(foreground?.packageName)
                     if (blockingNow() && canDisplay()) updatePopup(foreground?.packageName, restrictions.selected)
                     else removeOverlay()
                 }
@@ -162,7 +172,11 @@ class FocusRestrictionService : Service() {
     }
 
     private fun shouldCover(packageName: String, selected: Set<String>): Boolean {
-        if (packageName !in selected) return false
+        val plan = plans.state.value
+        val immediate = packageName in selected &&
+            (isCurrent(deadline) || plan.manual || (plan.armed && plan.schedule.isActive(LocalDateTime.now())))
+        val limit = plan.limits[packageName]?.takeIf { plan.limitsEnabled }
+        if (!immediate && limit == null) return false
         return RestrictionEngine.decide(
             RestrictionInput(
                 mode = Mode.FOCUS,
@@ -170,10 +184,31 @@ class FocusRestrictionService : Service() {
                 essential = !restrictions.canCover(packageName),
                 usageAccess = true,
                 detectionServiceAvailable = true,
-                sessionActive = true,
-                appBlockEnabled = true
+                sessionActive = immediate,
+                appBlockEnabled = immediate,
+                timeBlockEnabled = limit != null,
+                observedUsageMs = dailyUsage[packageName],
+                dailyLimitMs = limit
             )
         ) == Decision.RESTRICT
+    }
+
+    private suspend fun refreshDailyUsage(packageName: String?) {
+        val zone = ZoneId.systemDefault()
+        val day = LocalDate.now(zone) to zone
+        if (usageDay != day) {
+            usageDay = day
+            dailyUsage = emptyMap()
+            nextUsageRead = 0L
+        }
+        val plan = plans.state.value
+        if (!plan.limitsEnabled || packageName == null || packageName !in plan.limits ||
+            SystemClock.elapsedRealtime() < nextUsageRead) return
+        nextUsageRead = SystemClock.elapsedRealtime() + 5_000L
+        val result = usageSource.read(day.first, zone, includeOngoingFromYesterday = true)
+        if (result is UsageReadResult.Available) {
+            dailyUsage = result.snapshot.apps.associate { it.packageName to it.durationMs }
+        }
     }
 
     private fun canDisplay(): Boolean =
@@ -202,6 +237,7 @@ class FocusRestrictionService : Service() {
     }
 
     private fun updatePopup(foreground: String?, selected: Set<String>) {
+        block?.let { if (!shouldCover(it.packageName, selected)) removeOverlay() }
         val now = SystemClock.elapsedRealtime()
         val accessUntil = temporaryAccess[foreground]
         if (accessUntil != null && accessUntil <= now) temporaryAccess.remove(foreground)
@@ -269,7 +305,7 @@ class FocusRestrictionService : Service() {
         .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
 
     private fun requestHome(current: BlockedApp, dismiss: Boolean) {
-        if (!blockingNow() || !canDisplay()) return
+        if (!shouldCover(current.packageName, restrictions.selected) || !canDisplay()) return
         current.triedHome = true
         current.dismissAfterHome = dismiss
         if (!launchFromPopup(current, homeIntent())) {
@@ -287,9 +323,10 @@ class FocusRestrictionService : Service() {
 
     private fun allowAccess(current: BlockedApp, minutes: Int) {
         val now = SystemClock.elapsedRealtime()
-        if (!blockingNow() || !canDisplay()) return
+        if (!shouldCover(current.packageName, restrictions.selected) || !canDisplay()) return
         val passEnds = now + minutes * 60_000L
-        temporaryAccess[current.packageName] = if (plans.state.value.blocking) passEnds else minOf(deadline, passEnds)
+        val plan = plans.state.value
+        temporaryAccess[current.packageName] = if (plan.blocking || plan.limitsEnabled) passEnds else minOf(deadline, passEnds)
         if (current.leftForeground || current.confirmBy != 0L) {
             val launch = packageManager.getLaunchIntentForPackage(current.packageName)
             val requested = launch != null && launchFromPopup(current, launch)
@@ -335,7 +372,9 @@ class FocusRestrictionService : Service() {
                 notice.manual -> "Manual app restrictions are on"
                 notice.inWindow -> "Scheduled app restrictions are on"
                 notice.timerDeadline != 0L -> "Selected apps are restricted during this session"
+                notice.armed && notice.limits -> "Daily app limits on · schedule waiting"
                 notice.armed -> "Waiting for the next Focus schedule"
+                notice.limits -> "Daily app limits are on"
                 else -> "Starting Focus restrictions"
             })
             .setContentIntent(open)
@@ -351,7 +390,7 @@ class FocusRestrictionService : Service() {
                             .putExtra(DEADLINE, session), PendingIntent.FLAG_IMMUTABLE)
                     addAction(Notification.Action.Builder(null, "End session", end).build())
                 }
-                if (notice.manual || notice.armed) {
+                if (notice.manual || notice.armed || notice.limits) {
                     val stop = PendingIntent.getService(this@FocusRestrictionService, 2504,
                         Intent(this@FocusRestrictionService, FocusRestrictionService::class.java)
                             .setAction(STOP_PLAN), PendingIntent.FLAG_IMMUTABLE)
@@ -387,7 +426,8 @@ class FocusRestrictionService : Service() {
         val timerDeadline: Long,
         val manual: Boolean,
         val armed: Boolean,
-        val inWindow: Boolean
+        val inWindow: Boolean,
+        val limits: Boolean
     )
 
     private data class BlockedApp(

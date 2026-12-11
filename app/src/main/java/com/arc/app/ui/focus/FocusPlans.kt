@@ -2,7 +2,13 @@ package com.arc.app.ui.focus
 
 import android.content.Context
 import android.content.Intent
+import com.arc.app.data.local.AppTimeLimitEntity
+import dagger.hilt.android.EntryPointAccessors
 import java.time.DayOfWeek
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
@@ -11,17 +17,43 @@ internal data class FocusPlanState(
     val manual: Boolean = false,
     val armed: Boolean = false,
     val inWindow: Boolean = false,
+    val limitsEnabled: Boolean = false,
+    val limits: Map<String, Long> = emptyMap(),
     val error: String? = null
 ) {
-    val enabled get() = manual || armed
+    val enabled get() = manual || armed || limitsEnabled
     val blocking get() = manual || (armed && inWindow)
 }
 
 internal class FocusPlans(private val context: Context) {
     private val prefs = context.getSharedPreferences("arc_focus_schedule", Context.MODE_PRIVATE)
     private val restrictions = FocusRestrictions(context)
+    private val limitDao = EntryPointAccessors.fromApplication(context, FocusDatabaseEntryPoint::class.java)
+        .database().appTimeLimitDao()
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val _state = MutableStateFlow(FocusPlanState(loadSchedule()))
     val state = _state.asStateFlow()
+
+    init {
+        scope.launch {
+            limitDao.observeAll().collect { rows ->
+                val limits = rows.filter { it.enabled && it.dailyLimitMs > 0 }.associate { it.packageName to it.dailyLimitMs }
+                val current = _state.value
+                _state.value = current.copy(limits = limits, limitsEnabled = current.limitsEnabled && limits.isNotEmpty())
+            }
+        }
+    }
+
+    fun saveLimit(packageName: String, minutes: Int) {
+        if (minutes !in 1..1439 || !restrictions.canCover(packageName)) return
+        scope.launch {
+            limitDao.upsert(AppTimeLimitEntity(packageName, minutes * 60_000L, true, System.currentTimeMillis()))
+        }
+    }
+
+    fun removeLimit(packageName: String) {
+        scope.launch { limitDao.delete(packageName) }
+    }
 
     private fun loadSchedule(): WeeklyFocusSchedule {
         val mask = prefs.getInt("days", 127)
@@ -42,17 +74,22 @@ internal class FocusPlans(private val context: Context) {
 
     fun setManual(enabled: Boolean) = change(_state.value.copy(manual = enabled))
     fun setArmed(enabled: Boolean) = change(_state.value.copy(armed = enabled, inWindow = false))
+    fun setLimitsEnabled(enabled: Boolean) = change(_state.value.copy(limitsEnabled = enabled))
 
     private fun change(next: FocusPlanState) {
         val current = _state.value
-        val turningOn = (!current.manual && next.manual) || (!current.armed && next.armed)
+        val turningOn = (!current.manual && next.manual) || (!current.armed && next.armed) ||
+            (!current.limitsEnabled && next.limitsEnabled)
         if (!turningOn) {
             _state.value = next.copy(error = null)
             return
         }
         val missing = restrictions.missingPermissions()
         val error = when {
-            restrictions.selected.none(restrictions::canCover) -> "Choose at least one available restricted app."
+            ((!current.manual && next.manual) || (!current.armed && next.armed)) &&
+                restrictions.selected.none(restrictions::canCover) -> "Choose at least one available restricted app."
+            !current.limitsEnabled && next.limitsEnabled && next.limits.keys.none(restrictions::canCover) ->
+                "Set a daily limit for at least one available app."
             missing.isNotEmpty() -> "Enable ${missing.joinToString()} in Restricted apps."
             next.armed && !next.schedule.isValid -> "Select days and choose different start and end times."
             else -> null
@@ -79,6 +116,10 @@ internal class FocusPlans(private val context: Context) {
     }
 
     fun stopAll(error: String? = null) {
-        _state.value = FocusPlanState(_state.value.schedule, error = error)
+        _state.value = _state.value.copy(manual = false, armed = false, inWindow = false, limitsEnabled = false, error = error)
+    }
+
+    fun clearAppBlocking() {
+        _state.value = _state.value.copy(manual = false, armed = false, inWindow = false)
     }
 }

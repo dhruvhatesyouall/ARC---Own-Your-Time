@@ -13,6 +13,12 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.OutlinedCard
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.ui.semantics.Role
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -26,6 +32,7 @@ import com.arc.app.system.usage.AndroidUsageSource
 import com.arc.app.ui.focus.FocusRestrictions
 import com.arc.app.ui.gentle.GentleAccessibilityService
 import com.arc.app.ui.theme.ArcOutlinedHeading
+import com.arc.app.ui.theme.LocalArcAppearance
 import com.arc.app.update.ArcReleases
 
 private const val PROFILE_URL = "https://github.com/dhruvhatesyouall"
@@ -33,16 +40,56 @@ private const val PROFILE_URL = "https://github.com/dhruvhatesyouall"
 @Composable
 internal fun ArcSettingsScreen(onRestrictions: () -> Unit, onPermissions: () -> Unit) {
     val uriHandler = LocalUriHandler.current
+    val appearance = LocalArcAppearance.current
+    val context = LocalContext.current
+    val version = remember(context) {
+        @Suppress("DEPRECATION")
+        val installed = context.packageManager.getPackageInfo(context.packageName, 0).versionName.orEmpty()
+        val base = installed.substringBefore('-').substringBefore('+')
+        val additions = (2 - base.count { it == '.' }).coerceAtLeast(0)
+        if (base.isEmpty()) "" else "v" + base + ".0".repeat(additions) + installed.removePrefix(base)
+    }
     Column(Modifier.fillMaxSize()) {
         Column(
             Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(24.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            ArcOutlinedHeading("Settings")
-            TextButton(onClick = onRestrictions, modifier = Modifier.fillMaxWidth()) { Text("Restriction modes") }
-            TextButton(onClick = onPermissions, modifier = Modifier.fillMaxWidth()) { Text("Permission information") }
-            PermissionRows(detailed = false)
-            TextButton(onClick = { uriHandler.openUri(ArcReleases.REPOSITORY_URL) }) { Text("Check for updates on GitHub") }
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween) {
+                ArcOutlinedHeading("Settings")
+                if (version.isNotEmpty()) Surface(
+                    color = MaterialTheme.colorScheme.primaryContainer,
+                    contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                    shape = RoundedCornerShape(12.dp)
+                ) { Text(version, Modifier.padding(horizontal = 12.dp, vertical = 7.dp), style = MaterialTheme.typography.labelMedium) }
+            }
+            Text("Appearance", style = MaterialTheme.typography.titleMedium)
+            Surface(shape = RoundedCornerShape(20.dp), color = MaterialTheme.colorScheme.surface,
+                modifier = Modifier.fillMaxWidth().toggleable(
+                    value = appearance.dark, role = Role.Switch, onValueChange = appearance::setDarkMode
+                )) {
+                Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Text("Dark mode", style = MaterialTheme.typography.titleMedium)
+                        Text(if (appearance.dark) "Fixed dark background" else "Background follows screen time",
+                            color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
+                    }
+                    Switch(checked = appearance.dark, onCheckedChange = null)
+                }
+            }
+            Text("Focus and permissions", style = MaterialTheme.typography.titleMedium)
+            SettingsCard("Restriction modes", "Manage app blocking and daily limits", onRestrictions)
+            OutlinedCard(onClick = onPermissions, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(20.dp)) {
+                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("Permission information", style = MaterialTheme.typography.titleMedium)
+                    PermissionRows(detailed = false)
+                }
+            }
+            Text("About", style = MaterialTheme.typography.titleMedium)
+            SettingsCard("Check for updates on GitHub", "Open the ARC repository") {
+                uriHandler.openUri(ArcReleases.REPOSITORY_URL)
+            }
         }
         Row(
             Modifier.align(Alignment.End).padding(end = 16.dp, bottom = 8.dp),
@@ -50,6 +97,16 @@ internal fun ArcSettingsScreen(onRestrictions: () -> Unit, onPermissions: () -> 
         ) {
             Text("Credits", style = MaterialTheme.typography.labelMedium)
             TextButton(onClick = { uriHandler.openUri(PROFILE_URL) }) { Text("dhruvhatesyouall") }
+        }
+    }
+}
+
+@Composable
+private fun SettingsCard(title: String, description: String, onClick: () -> Unit) {
+    OutlinedCard(onClick = onClick, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(20.dp)) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text(title, style = MaterialTheme.typography.titleMedium)
+            Text(description, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
 }
@@ -77,11 +134,17 @@ private fun PermissionRows(detailed: Boolean) {
         owner.lifecycle.addObserver(observer)
         onDispose { owner.lifecycle.removeObserver(observer) }
     }
+    if (!detailed) {
+        rows.take(3).forEach { row ->
+            Text("${row.name} · ${row.status}", style = MaterialTheme.typography.bodySmall)
+        }
+        return
+    }
     rows.forEach { row ->
         Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
             Text(row.name, style = MaterialTheme.typography.titleSmall)
             Text(row.status, color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.bodySmall)
-            if (detailed) Text(row.description, style = MaterialTheme.typography.bodyMedium)
+            Text(row.description, style = MaterialTheme.typography.bodyMedium)
         }
     }
 }

@@ -26,7 +26,7 @@ import java.time.format.TextStyle
 import java.util.Locale
 
 @Composable
-internal fun FocusModeScreen() {
+internal fun FocusModeScreen(scheduled: Boolean) {
     val context = LocalContext.current
     val plans = (context.applicationContext as ArcApplication).focusPlans
     val state by plans.state.collectAsState()
@@ -53,7 +53,7 @@ internal fun FocusModeScreen() {
         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(24.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
-        ArcOutlinedHeading("Focus Mode")
+        ArcOutlinedHeading(if (scheduled) "Scheduled blocking" else "Block now")
         Button(onClick = { showApps = true }) {
             Text(if (selected.isEmpty()) "Choose restricted apps" else "Restricted apps (${selected.size})")
         }
@@ -64,29 +64,31 @@ internal fun FocusModeScreen() {
         state.error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
         if (settingsError) Text("Open ARC notification permissions in Android Settings.", color = MaterialTheme.colorScheme.error)
 
-        Text("Manual restrictions", style = MaterialTheme.typography.titleMedium)
-        Text(if (state.manual) "Selected apps are restricted until you stop manual blocking."
-            else "Start blocking selected apps without a timer.")
-        OutlinedButton(onClick = { plans.setManual(!state.manual) }) {
-            Text(if (state.manual) "Stop manual blocking" else "Start manual blocking")
-        }
-
-        Text("Weekly schedule", style = MaterialTheme.typography.titleMedium)
-        Text(state.schedule.label(DateFormat.is24HourFormat(context)))
-        Text(when {
-            state.inWindow -> "Blocking during the current schedule"
-            state.armed -> "Waiting for the next scheduled window"
-            else -> "Schedule is off"
-        }, style = MaterialTheme.typography.bodyMedium)
-        Text(
-            "ARC keeps a notification visible while the schedule is on. If Android stops ARC or the phone restarts, turn the schedule on again.",
-            style = MaterialTheme.typography.bodySmall
-        )
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Button(onClick = { plans.setArmed(!state.armed) }) {
-                Text(if (state.armed) "Turn schedule off" else "Turn schedule on")
+        if (!scheduled) {
+            Text("Manual restrictions", style = MaterialTheme.typography.titleMedium)
+            Text(if (state.manual) "Selected apps are restricted until you stop manual blocking."
+                else "Start blocking selected apps without a timer.")
+            OutlinedButton(onClick = { plans.setManual(!state.manual) }) {
+                Text(if (state.manual) "Stop manual blocking" else "Start manual blocking")
             }
-            TextButton(onClick = { showSchedule = true }) { Text("Edit schedule") }
+        } else {
+            Text("Weekly schedule", style = MaterialTheme.typography.titleMedium)
+            Text(state.schedule.label(DateFormat.is24HourFormat(context)))
+            Text(when {
+                state.inWindow -> "Blocking during the current schedule"
+                state.armed -> "Waiting for the next scheduled window"
+                else -> "Schedule is off"
+            }, style = MaterialTheme.typography.bodyMedium)
+            Text(
+                "ARC keeps a notification visible while the schedule is on. If Android stops ARC or the phone restarts, turn the schedule on again.",
+                style = MaterialTheme.typography.bodySmall
+            )
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Button(onClick = { plans.setArmed(!state.armed) }) {
+                    Text(if (state.armed) "Turn schedule off" else "Turn schedule on")
+                }
+                TextButton(onClick = { showSchedule = true }) { Text("Edit schedule") }
+            }
         }
     }
 
