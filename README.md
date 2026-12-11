@@ -1,74 +1,41 @@
-\# ARC — Own Your Time
+# ARC — Own Your Time
 
+ARC is an Android app that helps you understand your screen time, reduce distractions, and make time for what matters to you.
 
+## Features
 
-ARC is an Android app designed to help you understand your screen time,
+- **Screen-time dashboard** — See daily screen time, app-by-app usage, and usage history.
+- **Statistics** — Review your seven-day activity and Focus trends, most-used apps, and completed sessions.
+- **Focus timer** — Start a preset or custom session, choose from nine timer backgrounds, and add an optional title or notes when the session ends.
+- **Block now** — Restrict selected apps until you turn blocking off.
+- **Scheduled blocking** — Restrict selected apps on chosen days and times, including overnight windows.
+- **Daily app limits** — Set a separate daily usage budget for each app. ARC restricts the app when its observed usage reaches the limit. Budgets reset at local midnight.
+- **Temporary access** — When ARC blocks an app, you can allow access for 1, 5, or 10 minutes.
+- **Appearance** — Switch between a screen-time-driven background and a fixed dark mode.
+- **Update checks** — ARC can show a notice on Home when a newer stable GitHub release is available. You can also check manually in Settings.
 
-reduce distractions, and spend your time more intentionally.
+## Installation
 
+1. Open [GitHub Releases](https://github.com/dhruvhatesyouall/ARC---Own-Your-Time/releases).
+2. Download the APK attached to the release you want to install.
+3. Open the APK on your Android device and follow the installation prompts.
 
+## Privacy and permissions
 
-\## Features
+ARC stores usage and Focus data locally on your device. It uses internet access to check GitHub for updates.
 
+Focus restrictions use **Usage Access** to identify the app in the foreground, **Display over other apps** to show the blocking screen, and **notifications** to keep monitoring visible and give you a way to stop it. Focus works without Accessibility access. The separate Gentle reminders feature uses Accessibility only if you enable it.
 
+Schedules and daily limits are saved locally. After a reboot or if Android stops ARC’s monitoring service, reopen Focus Mode and turn monitoring back on.
 
-\- \*\*Screen-time dashboard\*\* — View daily usage and app-level activity.
+## Built with
 
-\- \*\*Usage history\*\* — Explore how your app usage changes over time.
+Kotlin, Jetpack Compose, Room, Hilt, and Android’s UsageStatsManager.
 
-\- \*\*Focus timer\*\* — Start a session with a preset or custom duration.
+## Status
 
-\- \*\*Session history\*\* — Review focus sessions and add details.
+ARC is under active development. Report bugs or share feedback through [GitHub Issues](https://github.com/dhruvhatesyouall/ARC---Own-Your-Time/issues).
 
-\- \*\*Focus restrictions\*\* — Select distracting apps to restrict during focus.
+## Credits
 
-\- \*\*Schedules\*\* — Configure focus plans for your routine.
-
-\- \*\*Update checks\*\* — Find new ARC releases from within the app.
-
-
-
-\## Privacy and permissions
-
-
-
-ARC stores its usage and focus data locally on your device.
-
-
-
-Some features need Android permissions, including usage access, notifications,
-
-and permission to display over other apps. ARC explains the relevant permissions
-
-when you set up those features.
-
-
-
-\## Installation
-
-
-
-1\. Open the repository's \*\*Releases\*\* section.
-
-2\. Download the APK from the latest release.
-
-3\. Open the APK on your Android device and follow the installation prompts.
-
-
-
-\## Status
-
-
-
-ARC is under active development. Features and the interface may change as
-
-the app is tested and improved.
-
-
-
-\## Built with
-
-
-
-Kotlin, Jetpack Compose, Room, Hilt, and Android's UsageStatsManager.
-
+Created by [dhruvhatesyouall](https://github.com/dhruvhatesyouall).
