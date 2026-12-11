@@ -18,7 +18,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material3.*
@@ -39,21 +38,22 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
-import androidx.lifecycle.viewmodel.compose.viewModel
+import com.arc.app.ArcApplication
 import com.arc.app.R
 import java.util.Locale
 
 @Composable
-fun FocusScreen(onHistory: () -> Unit, timer: FocusViewModel = viewModel()) {
-    val state by timer.state.collectAsState()
+fun FocusScreen(onHistory: () -> Unit) {
     val context = LocalContext.current
-    val details = remember(context) { FocusDetails(context) }
-    val prefs = remember(context) { context.getSharedPreferences("arc_focus_timer", 0) }
+    val timer = (context.applicationContext as ArcApplication).focusTimer
+    val state by timer.state.collectAsState()
+    val restrictionStatus by timer.restrictionStatus.collectAsState()
+    val restrictions = remember(context) { FocusRestrictions(context.applicationContext) }
+    var selectedApps by remember(restrictions) { mutableStateOf(restrictions.selected) }
+    var missingPermissions by remember(restrictions) { mutableStateOf(restrictions.missingPermissions()) }
+    var showRestrictions by remember { mutableStateOf(false) }
     val appearance = remember(context) { context.getSharedPreferences("arc_focus_appearance", 0) }
     var theme by remember { mutableStateOf(appearance.getString("theme", "Aurora") ?: "Aurora") }
-    var title by remember { mutableStateOf(details.draftTitle()) }
-    var notes by remember { mutableStateOf(details.draftNotes()) }
-    var showDetails by remember { mutableStateOf(false) }
     var showThemes by remember { mutableStateOf(false) }
     var showCustom by remember { mutableStateOf(false) }
     var customMinutes by remember { mutableStateOf("") }
@@ -61,7 +61,9 @@ fun FocusScreen(onHistory: () -> Unit, timer: FocusViewModel = viewModel()) {
     val manager = remember(context) { context.getSystemService(NotificationManager::class.java) }
     val owner = LocalLifecycleOwner.current
     fun refreshNotificationStatus() {
+        selectedApps = restrictions.selected
         val permission = Build.VERSION.SDK_INT < 33 || context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
+        missingPermissions = restrictions.missingPermissions()
         val channel = manager.getNotificationChannel("focus_timer_silent_v1")
         notificationAllowed = permission && manager.areNotificationsEnabled() && (channel == null || channel.importance != NotificationManager.IMPORTANCE_NONE)
     }
@@ -76,8 +78,22 @@ fun FocusScreen(onHistory: () -> Unit, timer: FocusViewModel = viewModel()) {
     val notificationRequest = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
         refreshNotificationStatus(); timer.refreshNotification()
     }
+    fun openRestrictionNotifications() {
+        val channel = manager.getNotificationChannel(FocusRestrictions.CHANNEL)
+        val intent = if (channel == null || !manager.areNotificationsEnabled()) {
+            Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+        } else {
+            Intent(Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS)
+                .putExtra(Settings.EXTRA_CHANNEL_ID, FocusRestrictions.CHANNEL)
+        }
+        context.startActivity(intent.putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName))
+    }
     fun startFocus() {
-        details.saveDraft(title, notes)
+        refreshNotificationStatus()
+        if (selectedApps.isNotEmpty() && missingPermissions.isNotEmpty()) {
+            showRestrictions = true
+            return
+        }
         timer.start()
         if (Build.VERSION.SDK_INT >= 33 && context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED)
             notificationRequest.launch(Manifest.permission.POST_NOTIFICATIONS)
@@ -101,11 +117,6 @@ fun FocusScreen(onHistory: () -> Unit, timer: FocusViewModel = viewModel()) {
                 IconButton(onClick = { showThemes = true }) { Icon(Icons.Default.Palette, contentDescription = "Choose focus background", tint = Color.White) }
             }
             Text("Make space to focus", color = Color.White, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.SemiBold)
-            TextButton(onClick = { showDetails = true }) {
-                Icon(Icons.Default.Edit, contentDescription = null, tint = Color.White, modifier = Modifier.size(16.dp))
-                Spacer(Modifier.width(8.dp))
-                Text(title.ifBlank { "Add session details" }, color = Color.White, maxLines = 1)
-            }
             Box(Modifier.size(268.dp).clip(CircleShape).background(Color.Black.copy(alpha = 0.72f))
                 .border(2.dp, Color.White.copy(alpha = 0.85f), CircleShape), contentAlignment = Alignment.Center) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -124,6 +135,28 @@ fun FocusScreen(onHistory: () -> Unit, timer: FocusViewModel = viewModel()) {
                 }
             }
             TextButton(onClick = { customMinutes = ""; showCustom = true }, enabled = !active) { Text("Set custom time", color = if (active) muted.copy(alpha = 0.5f) else Color.White) }
+            Button(
+                onClick = { showRestrictions = true },
+                enabled = state.status != "RUNNING",
+                shape = RoundedCornerShape(24.dp),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = Color(0xFF24664F),
+                    contentColor = Color(0xFFE6F9ED),
+                    disabledContainerColor = Color(0xFF243D35),
+                    disabledContentColor = muted
+                )
+            ) {
+                Text(if (selectedApps.isEmpty()) "Choose restricted apps" else "Restricted apps (${selectedApps.size})")
+            }
+            val restrictionMessage = restrictionStatus ?: when {
+                selectedApps.isEmpty() -> null
+                state.status == "PAUSED" -> "App restrictions paused"
+                missingPermissions.isNotEmpty() -> "Needed for restrictions: ${missingPermissions.joinToString()}"
+                else -> "App restrictions ready"
+            }
+            restrictionMessage?.let {
+                Text(it, color = muted, textAlign = TextAlign.Center, style = MaterialTheme.typography.bodySmall)
+            }
             if (state.status == "INTERRUPTED") Text("The device restarted or this session could not be restored.", color = Color.White, textAlign = TextAlign.Center, style = MaterialTheme.typography.bodyMedium)
             Button(onClick = { if (state.status == "RUNNING") timer.pause() else startFocus() }, modifier = Modifier.fillMaxWidth().height(58.dp),
                 shape = RoundedCornerShape(30.dp), colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFE6F9ED), contentColor = Color(0xFF09251B))) {
@@ -132,7 +165,6 @@ fun FocusScreen(onHistory: () -> Unit, timer: FocusViewModel = viewModel()) {
             if (active) OutlinedButton(onClick = { timer.stop() }, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(24.dp)) { Text("End session", color = Color.White) }
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
                 TextButton(onClick = onHistory) { Icon(Icons.Default.History, null, tint = Color.White); Spacer(Modifier.width(6.dp)); Text("History", color = Color.White) }
-                TextButton(onClick = { showDetails = true }) { Text("Session details", color = Color.White) }
             }
             Text(if (notificationAllowed) "Silent timer notification enabled" else "Timer notifications are off", color = muted, style = MaterialTheme.typography.bodySmall)
             TextButton(onClick = {
@@ -143,20 +175,17 @@ fun FocusScreen(onHistory: () -> Unit, timer: FocusViewModel = viewModel()) {
             }) { Text("Notification settings", color = muted) }
         }
     }
-    if (showDetails) {
-        var draftTitle by remember { mutableStateOf(title) }
-        var draftNotes by remember { mutableStateOf(notes) }
-        AlertDialog(onDismissRequest = { showDetails = false }, title = { Text("Session details") },
-            text = { Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text("Add what you're working on and any notes. Both are optional.")
-                OutlinedTextField(value = draftTitle, onValueChange = { draftTitle = it.take(80) }, label = { Text("Title or tag") }, singleLine = true)
-                OutlinedTextField(value = draftNotes, onValueChange = { draftNotes = it.take(1000) }, label = { Text("Notes") }, minLines = 3)
-            } },
-            confirmButton = { TextButton(onClick = {
-                title = draftTitle; notes = draftNotes; details.saveDraft(title, notes)
-                if (active) details.save(prefs.getLong("historyStart", 0L), title, notes)
-                showDetails = false
-            }) { Text("Save") } }, dismissButton = { TextButton(onClick = { showDetails = false }) { Text("Cancel") } })
+    if (showRestrictions) {
+        RestrictedAppsDialog(
+            restrictions, selectedApps, missingPermissions, ::openRestrictionNotifications,
+            onSave = {
+                restrictions.selected = it
+                selectedApps = it
+                timer.reportRestrictions(null)
+                showRestrictions = false
+            },
+            onDismiss = { showRestrictions = false }
+        )
     }
     if (showThemes) AlertDialog(onDismissRequest = { showThemes = false }, title = { Text("Focus background") },
         text = { Column { listOf("Aurora", "Midnight", "Violet").forEach { option ->

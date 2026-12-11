@@ -77,7 +77,12 @@ private fun duration(ms: Long): String {
 }
 
 @Composable
-fun UsageScreen(viewModel: UsageViewModel, onFocus: () -> Unit, onRestrictions: () -> Unit) {
+fun UsageScreen(
+    viewModel: UsageViewModel,
+    onFocus: () -> Unit,
+    onRestrictions: () -> Unit,
+    updatePrompt: (@Composable () -> Unit)? = null
+) {
     val state by viewModel.state.collectAsState()
     val history by viewModel.history.collectAsState()
     val trend by viewModel.trend.collectAsState()
@@ -124,6 +129,7 @@ fun UsageScreen(viewModel: UsageViewModel, onFocus: () -> Unit, onRestrictions: 
                 Text("A little more clarity, every day.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
+        if (updatePrompt != null) item(key = "arc-update") { updatePrompt() }
         if (!state.hasAccess) {
             item {
                 Surface(shape = RoundedCornerShape(16.dp), color = MaterialTheme.colorScheme.surface) {

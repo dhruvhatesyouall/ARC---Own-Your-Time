@@ -9,7 +9,12 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.layout.Box
 import androidx.compose.runtime.collectAsState
+import androidx.compose.ui.platform.LocalContext
+import com.arc.app.ArcApplication
+import com.arc.app.ui.focus.FinishedFocusDetailsDialog
+import com.arc.app.ui.focus.FocusModeScreen
 import com.arc.app.ui.focus.FocusScreen
+import com.arc.app.update.LaunchUpdateCheck
 import com.arc.app.ui.focus.FocusHistoryScreen
 import com.arc.app.ui.usage.UsageScreen
 import com.arc.app.ui.usage.UsageViewModel
@@ -42,6 +47,7 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.Alignment
@@ -64,6 +70,10 @@ private val mainDestinations = listOf(
 /** Navigation and placeholder screens. Data and feature actions arrive in later milestones. */
 @Composable
 fun ArcNavigation(usageRepository: UsageRepository) {
+    val app = LocalContext.current.applicationContext as ArcApplication
+    val focusTimer = app.focusTimer
+    val updateCheck: LaunchUpdateCheck = viewModel()
+    LaunchedEffect(updateCheck) { updateCheck.start() }
     val usageViewModel: UsageViewModel = viewModel(factory = UsageViewModel.Factory(usageRepository))
     val navController = rememberNavController()
     val backStackEntry by navController.currentBackStackEntryAsState()
@@ -121,6 +131,7 @@ fun ArcNavigation(usageRepository: UsageRepository) {
         ) {
             composable("dashboard") {
                 val selected by usageViewModel.state.collectAsState()
+                val update by updateCheck.available.collectAsState()
                 val selectedTotal = if (selected.loading || selected.error) null else when (val result = selected.result) {
                     is UsageResult.Current -> result.data.totalObservedMs
                     is UsageResult.Cached -> result.totalObservedMs
@@ -133,6 +144,9 @@ fun ArcNavigation(usageRepository: UsageRepository) {
                             viewModel = usageViewModel,
                             onFocus = { navController.navigate("focus") },
                             onRestrictions = { navController.navigate("restrictions") },
+                            updatePrompt = update?.let { release ->
+                                { HomeUpdatePrompt(release, onLater = updateCheck::dismiss) }
+                            },
                         )
                       }
                     }
@@ -148,10 +162,10 @@ fun ArcNavigation(usageRepository: UsageRepository) {
                 ScreenShell("Statistics", "Your screen-time and focus trends will appear here.")
             }
             composable("settings") {
-                ScreenShell("Settings", "Your preferences and local data controls will appear here.") {
-                    ScreenLink("Restriction modes", { navController.navigate("restrictions") })
-                    ScreenLink("Permission information", { navController.navigate("permissions") })
-                }
+                ArcSettingsScreen(
+                    onRestrictions = { navController.navigate("restrictions") },
+                    onPermissions = { navController.navigate("permissions") }
+                )
             }
             composable("restrictions") {
                 ScreenShell("Restriction modes", "Choose how Arc supports your screen-time goals.") {
@@ -164,25 +178,17 @@ fun ArcNavigation(usageRepository: UsageRepository) {
                 com.arc.app.ui.gentle.GentleScreen()
             }
             composable("focus_mode") {
-                ScreenShell("Focus Mode", "App Block and Time Block settings will appear here.") {
-                    ScreenLink("Select apps", { navController.navigate("app_selection") })
-                    ScreenLink("Schedules", { navController.navigate("schedules") })
-                }
-            }
-            composable("app_selection") {
-                ScreenShell("Select apps", "App selection will be available in a later milestone.")
-            }
-            composable("schedules") {
-                ScreenShell("Schedules", "Scheduled restrictions will be available in a later milestone.")
+                FocusModeScreen()
             }
             composable("extreme") {
                 ScreenShell("Extreme Mode", "Extreme Mode is planned for a future version.")
             }
             composable("permissions") {
-                ScreenShell("Permissions", "Permission explanations and status will appear here.")
+                ArcPermissionScreen()
             }
         }
     }
+    FinishedFocusDetailsDialog(focusTimer)
 }
 
 @Composable

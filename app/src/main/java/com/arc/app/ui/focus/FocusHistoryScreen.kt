@@ -23,7 +23,7 @@ fun FocusHistoryScreen() {
     var editing by remember { mutableStateOf<Long?>(null) }
     var title by remember { mutableStateOf("") }
     var notes by remember { mutableStateOf("") }
-    var revision by remember { mutableIntStateOf(0) }
+    val revision by remember(details) { details.observeChanges() }.collectAsState(initial = 0)
     LaunchedEffect(store) { store.importLegacy() }
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(24.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
         item { ArcOutlinedHeading("Focus history") }
@@ -54,7 +54,7 @@ fun FocusHistoryScreen() {
             OutlinedTextField(value = title, onValueChange = { title = it.take(80) }, label = { Text("Title") }, singleLine = true)
             OutlinedTextField(value = notes, onValueChange = { notes = it.take(1000) }, label = { Text("Notes") }, minLines = 3)
         } },
-        confirmButton = { TextButton(onClick = { editing?.let { details.save(it, title, notes) }; revision++; editing = null }) { Text("Save") } },
+        confirmButton = { TextButton(onClick = { editing?.let { details.save(it, title, notes) }; editing = null }) { Text("Save") } },
         dismissButton = { TextButton(onClick = { editing = null }) { Text("Cancel") } },
     )
 }
